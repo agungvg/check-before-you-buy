@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check Before You Buy — Pre-Swap Token Check for Solana</title>
+<meta name="description" content="Paste a Solana token address and get a plain-language safety check — liquidity, pool age, mint and freeze authority, holder concentration, sell pressure — before you swap.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><span class="dot"></span> Check Before You Buy <small>Solana · CoinGecko data</small></div>
+
+  <h1>Should you buy this token?<br><span class="hl">Check first. In plain English.</span></h1>
+  <p class="sub">Paste a Solana token address. We check its liquidity, pool age, mint &amp; freeze authority, holder concentration and sell pressure — then give you a straight answer.</p>
+
+  <div class="card">
+    <div class="input-row">
+      <input id="addr" type="text" placeholder="Solana token address, e.g. EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" autocomplete="off" spellcheck="false">
+      <button id="go">Check token</button>
+    </div>
+    <div class="chips">
+      <span>Try one:</span>
+      <button class="chip" data-addr="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
+      <button class="chip" data-addr="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
+      <button class="chip" data-addr="Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB">USDT</button>
+    </div>
+    <p class="hint">Read-only. No wallet, no sign-in, no private keys — ever.</p>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="result" class="hidden">
+    <div class="card verdict" id="verdictCard">
+      <div class="ring">
+        <svg width="110" height="110" viewBox="0 0 110 110">
+          <circle cx="55" cy="55" r="46" fill="none" stroke="#262f4a" stroke-width="9"/>
+          <circle id="ringFg" cx="55" cy="55" r="46" fill="none" stroke="#8dc63f" stroke-width="9" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289"/>
+        </svg>
+        <div class="num"><span id="scoreNum">–</span><small>out of 100</small></div>
+      </div>
+      <div>
+        <h2 id="verdictWord">–</h2>
+        <p id="verdictWhy">–</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="token-head">
+        <img id="tokenImg" alt="" src="">
+        <div>
+          <div class="name"><span id="tokenName">–</span> (<span id="tokenSymbol">–</span>)</div>
+          <div class="addr" id="tokenAddr">–</div>
+        </div>
+      </div>
+      <div class="facts">
+        <div><b>Price</b><span id="fPrice">–</span></div>
+        <div><b>Market cap</b><span id="fMcap">–</span></div>
+        <div><b>Fully diluted value</b><span id="fFdv">–</span></div>
+        <div><b>24h volume (all pools)</b><span id="fVol">–</span></div>
+        <div><b>Total reserve (all pools)</b><span id="fReserve">–</span></div>
+        <div><b>Top pool</b><span id="fPool">–</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>The 7 checks</h3>
+      <div id="checks"></div>
+    </div>
+
+    <div class="card">
+      <h3>Top pool</h3>
+      <table>
+        <tr><td>Pool</td><td id="pName">–</td></tr>
+        <tr><td>Pool created</td><td id="pAge">–</td></tr>
+        <tr><td>Reserve in pool</td><td id="pReserve">–</td></tr>
+        <tr><td>24h volume</td><td id="pVol">–</td></tr>
+        <tr><td>24h buys / sells</td><td id="pTx">–</td></tr>
+        <tr><td>24h price change</td><td id="pChg">–</td></tr>
+      </table>
+      <p style="margin:12px 0 0"><a id="gtLink" href="#" target="_blank" rel="noopener">Open this pool on GeckoTerminal ↗</a></p>
+    </div>
+
+    <div class="card">
+      <h3>Recent trades (top pool)</h3>
+      <div id="trades"><p class="hint">Loading…</p></div>
+    </div>
+  </div>
+
+  <div class="card foot">
+    <b>What this is not.</b> A SAFE verdict means "nothing in these 7 checks looks bad" — it cannot prove a token is honest. A RISKY verdict means at least one hard flag — not proof of a scam. Always do your own research, and never invest more than you can afford to lose.<br><br>
+    Data: <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> onchain (GeckoTerminal) API + Solana mainnet RPC, read live in your browser. Mint / freeze authority is read directly from the token's on-chain mint account. Holder concentration comes from the public Solana RPC when it answers; if it refuses, the check is marked "not verified" — never guessed. The command-line version of this check uses the CoinGecko Pro API (see the repo README).<br><br>
+    No wallet, no trading, no sign-in. Built for the Long Tail hackathon, Consumer Apps track.
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
