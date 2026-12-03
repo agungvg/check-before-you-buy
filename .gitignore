@@ -3,3 +3,4 @@ __pycache__/
 *.mp4
 narration.mp3
 web/test-fetch.html
+test/

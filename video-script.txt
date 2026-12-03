@@ -1,0 +1,15 @@
+Anyone can paste a token address into a swap and buy in seconds. But nothing on the swap screen tells a normal person whether the token is safe. Can someone mint more of it? Can your tokens be frozen? Do ten wallets own half the supply? Is anyone even trading it?
+
+This is Check Before You Buy — a pre-swap token check for Solana. Paste any token address, and it gives you a straight answer in plain English, before you buy.
+
+It runs seven transparent checks: liquidity, pool age, mint and freeze authority — read directly from the token's account on the Solana chain — holder concentration, sell pressure, and trading volume.
+
+Here is Bonk: eighty-four out of one hundred — SAFE. Mint renounced, freeze disabled, pool seven months old. One yellow flag: more sellers than buyers today.
+
+And USDC: forty-four out of one hundred — RISKY. Its mint and freeze authorities are active — normal for a regulated stablecoin, but the app says so plainly. And its biggest pool is only two days old.
+
+Every check shows its points. And if the holder data can't be read, the app says "not verified" — never guessed.
+
+All data is live: CoinGecko onchain data for prices, pools and trades, plus Solana mainnet for the on-chain authorities. The command-line version runs the same check through the CoinGecko Pro API. No wallet, no sign-in, no private keys — ever.
+
+Check Before You Buy. Built for the Long Tail hackathon, Consumer Apps track. Live now at check-before-you-buy-omega dot vercel dot app.
