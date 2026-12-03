@@ -4,7 +4,7 @@
 
 A consumer web app built for the Long Tail hackathon (CoinGecko API × Superteam), **Consumer Apps** track. Standalone project — separate repo/product from the LongTail SOL Screener (AI Agents entry) and the Launchpad Survival Study (Analytics entry).
 
-**Live demo:** https://check-before-you-buy.vercel.app/
+**Live demo:** https://check-before-you-buy-omega.vercel.app/
 **Demo video:** `demo-video-consumer.mp4` (in the workdir, kept out of git — Lyso posts it on X himself; see `SUBMISSION.md`).
 
 ## The problem
