@@ -8,7 +8,9 @@
    is unchanged — this file only adds presentation: expandable raw numbers,
    recent-check history, copy/share, animated verdict, and a provenance
    panel (checked-at stamp, per-source fetch times, exact endpoints + RPC
-   methods used, per-number source lines in every raw panel). */
+   methods used, per-number source lines in every raw panel), plus an
+   auto-retry with backoff when CoinGecko rate-limits a fetch (429, or a
+   CORS-less 429 that surfaces as "Failed to fetch"). */
 "use strict";
 
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -53,6 +55,58 @@ async function gt(path) {
   if (!r.ok) throw new Error("CoinGecko request failed (HTTP " + r.status + ")");
   return r.json();
 }
+// --- CoinGecko rate-limit auto-retry -------------------------------------
+// Two checks back-to-back can trip the GeckoTerminal free tier: a 429,
+// often WITHOUT CORS headers — so fetch rejects with "Failed to fetch"
+// and no status is visible at all. Retry up to 2 times with backoff
+// before giving up, and show the countdown in the status line so someone
+// clicking twice quickly sees "retrying…" instead of a bare error.
+// Never invents a verdict: after the last retry the honest error shows.
+const RETRY_BACKOFFS_MS = [20000, 45000];
+const FETCHING_MSG = "Fetching live data… token, pools, trades, on-chain authorities.";
+let retryTimer = null;
+let retryWaitResolve = null;
+function stopRetryCountdown() {
+  if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
+  if (retryWaitResolve) { const r = retryWaitResolve; retryWaitResolve = null; r(); }
+}
+function isRetryableGtError(e) {
+  if (e && e.code === 429) return true;
+  if (e instanceof TypeError) return true; // network failure / CORS-less 429
+  if (e && /HTTP 5\d\d/.test(e.message || "")) return true;
+  return false;
+}
+async function waitWithCountdown(seconds) {
+  const status = $("status");
+  let left = seconds;
+  status.textContent = "CoinGecko is rate-limiting, retrying in " + left + "s…";
+  await new Promise((resolve) => {
+    retryWaitResolve = resolve;
+    retryTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) stopRetryCountdown();
+      else status.textContent = "CoinGecko is rate-limiting, retrying in " + left + "s…";
+    }, 1000);
+  });
+}
+async function withRetry(fn) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= RETRY_BACKOFFS_MS.length; attempt++) {
+    try {
+      stopRetryCountdown();
+      const out = await fn();
+      if (attempt > 0) $("status").textContent = FETCHING_MSG;
+      return out;
+    } catch (e) {
+      lastErr = e;
+      if (!isRetryableGtError(e) || attempt === RETRY_BACKOFFS_MS.length) break;
+      await waitWithCountdown(RETRY_BACKOFFS_MS[attempt] / 1000);
+    }
+  }
+  lastErr.rateLimited = true;
+  throw lastErr;
+}
+
 async function rpc(method, params) {
   let lastErr = null;
   for (const RPC of RPCS) {
@@ -231,23 +285,25 @@ function renderScoreBar() {
 async function runCheck(addr) {
   const status = $("status"), go = $("go");
   go.disabled = true;
+  stopRetryCountdown();
   lastPts = [];
   lastChecksMeta = [];
   lastResult = null;
   $("result").classList.add("hidden");
   status.className = "status";
-  status.textContent = "Fetching live data… token, pools, trades, on-chain authorities.";
+  status.textContent = FETCHING_MSG;
 
   try {
     // Provenance: when each source answered, for the "checked at" stamp and
     // the Data sources panel. All times are real fetch times, never invented.
     let gtAt = null, rpcAt = null, tradesAt = null;
 
-    // 1. CoinGecko onchain: token + top pools (in parallel)
-    const [tok, poolsJson] = await Promise.all([
+    // 1. CoinGecko onchain: token + top pools (in parallel, auto-retried
+    // as a pair — a 429 on either one retries both after the backoff).
+    const [tok, poolsJson] = await withRetry(() => Promise.all([
       gt("/networks/solana/tokens/" + addr),
       gt("/networks/solana/tokens/" + addr + "/pools?page=1"),
-    ]);
+    ]));
     gtAt = new Date();
     const t = tok.data.attributes;
     const pools = poolsJson.data || [];
@@ -290,7 +346,7 @@ async function runCheck(addr) {
     let tradesHtml = '<p class="hint">No recent trades found.</p>';
     let tradesShown = 0;
     try {
-      const tr = await gt("/networks/solana/pools/" + poolAddr + "/trades");
+      const tr = await withRetry(() => gt("/networks/solana/pools/" + poolAddr + "/trades"));
       tradesAt = new Date();
       const list = (tr.data || []).slice(0, 8);
       tradesShown = list.length;
@@ -307,7 +363,7 @@ async function runCheck(addr) {
           return `<div class="trade"><span class="${isBuy ? "buy" : "sell"}">${isBuy ? "BUY" : "SELL"}</span><span>${fmtUsd(usd)}${txLink}</span><span class="t">${when}</span></div>`;
         }).join("");
       }
-    } catch (e) { tradesHtml = '<p class="hint">Trades could not be loaded (' + esc(e.message) + ').</p>'; }
+    } catch (e) { tradesHtml = '<p class="hint">Trades could not be loaded (' + esc(e.rateLimited ? "CoinGecko rate-limited this request — wait about a minute and try again" : e.message) + ').</p>'; }
 
     // 4. Score the 7 checks — thresholds and points UNCHANGED.
     // Shared provenance lines for the expandable raw panels: every number
@@ -447,10 +503,13 @@ async function runCheck(addr) {
     animateScore(score);
     $("result").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
+    stopRetryCountdown();
     status.className = "status err";
     if (e.code === 404) status.textContent = "Token not found on CoinGecko. Check the address — it must be a Solana token mint address.";
+    else if (e.rateLimited) status.textContent = "CoinGecko rate-limited this check — wait about a minute and try again.";
     else status.textContent = "Could not check this token: " + e.message;
   } finally {
+    stopRetryCountdown();
     go.disabled = false;
   }
 }
