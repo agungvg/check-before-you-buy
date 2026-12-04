@@ -17,13 +17,19 @@ one button, one verdict, every check explained in one sentence.
      FDV, top pools (reserve, 24h volume, 24h buys/sells, price change),
      pool age, recent trades.
    - **Solana RPC, on-chain** — the mint account's mint authority and
-     freeze authority, read directly from the chain (plus an attempt at
-     top-holder concentration; the public RPC rate-limits that call, so a
-     miss is shown as "not verified", never guessed).
+     freeze authority, read directly from the chain. Holder concentration
+     is NOT attempted in the browser (the public RPC blocks
+     `getTokenLargestAccounts` — HTTP 403 / "Request blocked" — and each
+     blocked attempt logs a console error, so the call was removed
+     2026-12-04); the check stays "not verified" and the CLI covers it
+     via the Pro API.
 3. It scores 7 transparent checks (100 points total) and shows a verdict:
    **SAFE (≥75) / CAUTION (45–74) / RISKY (<45)**, with each check as a
    pass / warn / fail row in plain English, plus the raw numbers and a
-   GeckoTerminal link.
+   GeckoTerminal link. The result carries a "checked at" timestamp, every
+   number names its source and fetch time, and a Data sources panel lists
+   the exact CoinGecko endpoints and Solana RPC methods used — the same
+   provenance standard as the LongTail Backtester.
 4. A Python CLI (`check.py`) does the same check server-side through the
    CoinGecko **Pro Analyst API** (token info security endpoint: mint /
    freeze authority, honeypot flag, holder top-10 distribution, GT score)
@@ -50,8 +56,10 @@ labelled "not verified" — never invented, never counted as a pass.
 - **No trading, no wallet, no swap.** Read-only check; it never asks for a
   private key, never signs, never swaps. (That is deliberate: the track
   asks for something people use to decide, not a trading bot.)
-- **No holder data in the browser when the public RPC refuses** — the CLI
-  covers it via the Pro API's holder distribution.
+- **No holder data in the browser** — the public RPC blocks
+  `getTokenLargestAccounts`, so the browser does not attempt it and the
+  check is always "not verified" there (the CLI covers it via the Pro
+  API's holder distribution).
 - **One token at a time**, top pool only. Multi-pool aggregation is out of
   scope for this build.
 - **USDC scores CAUTION/RISKY borderline (44–52), on purpose.** Its mint
@@ -65,10 +73,12 @@ labelled "not verified" — never invented, never counted as a pass.
   + Solana JSON-RPC (no key): `solana-rpc.publicnode.com` primary,
   `api.mainnet-beta.solana.com` fallback. Verified 2026-12-03: mainnet-beta
   refuses browser requests (HTTP 403) but publicnode answers getAccountInfo
-  fine; getTokenLargestAccounts is BLOCKED on publicnode's free tier
-  (JSON-RPC -32602 "Request blocked") and 403 on mainnet-beta, so holder
-  concentration in the browser is usually "not verified" — the CLI covers
-  it via the Pro API.
+  fine; `getTokenLargestAccounts` is BLOCKED on publicnode's free tier
+  (JSON-RPC -32602 "Request blocked", later HTTP 403 — verified again
+  2026-12-04) and 403 on mainnet-beta, so the browser does not call it at
+  all — holder concentration there is always "not verified", and the
+  attempt was removed 2026-12-04 because each blocked call logged a
+  console error. The CLI covers holders via the Pro API.
 - CLI: `pro-api.coingecko.com` (Analyst plan, key via the registered
   `custom.coingecko` connector only — never in the repo, never in a file).
 - No other API. No backend server: the live app is a static site.

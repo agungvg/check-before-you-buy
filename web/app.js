@@ -1,11 +1,14 @@
 /* Check Before You Buy — pre-swap token check for Solana.
    Live data, in the browser, no key needed:
    - CoinGecko onchain (GeckoTerminal) public API: token, pools, trades.
-   - Solana mainnet JSON-RPC: mint authority, freeze authority, largest holders.
+   - Solana mainnet JSON-RPC: mint authority, freeze authority.
+     (Largest holders are CLI-only — the public RPC blocks that method.)
    No wallet, no signing, no backend.
    Scoring (7 checks, 100 points, SAFE >= 75 / CAUTION 45-74 / RISKY < 45)
    is unchanged — this file only adds presentation: expandable raw numbers,
-   recent-check history, copy/share, animated verdict. */
+   recent-check history, copy/share, animated verdict, and a provenance
+   panel (checked-at stamp, per-source fetch times, exact endpoints + RPC
+   methods used, per-number source lines in every raw panel). */
 "use strict";
 
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -62,11 +65,22 @@ async function rpc(method, params) {
       if (!r.ok) throw new Error("Solana RPC failed (HTTP " + r.status + ")");
       const j = await r.json();
       if (j.error) { const e = new Error(j.error.message || "RPC error"); e.code = j.error.code; throw e; }
+      lastRpcHost = RPC; // which endpoint actually answered, for the provenance panel
       return j.result.value;
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error("Solana RPC failed");
 }
+let lastRpcHost = null; // host that answered the last successful RPC call
+
+// "Dec 4, 2026, 09:24:31 WIB (02:24:31 UTC)" — local time + UTC, for the
+// checked-at stamp. Uses the browser's own timezone, never a hardcoded one.
+const fmtTime = (d) => {
+  const local = d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZoneName: "short" });
+  const utc = d.toISOString().slice(0, 19).replace("T", " ") + " UTC";
+  return local + " (" + utc + ")";
+};
+const fmtTimeShort = (d) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZoneName: "short" });
 
 // Per-run bookkeeping for the score bar + copy/share (presentation only).
 let lastPts = [];
@@ -153,6 +167,7 @@ $("copyResult").addEventListener("click", (e) => {
   });
   const text = `Check Before You Buy — ${lastResult.name} (${lastResult.symbol})\n` +
     `Verdict: ${lastResult.verdict} — ${lastResult.score}/100 (${lastResult.sub})\n` +
+    `Checked at: ${lastResult.checkedAt || "unknown"}\n` +
     lines.join("\n") + `\nChecked live: ${lastResult.url}\nNot financial advice.`;
   copyText(text, e.currentTarget, "✓ Copied");
 });
@@ -224,11 +239,16 @@ async function runCheck(addr) {
   status.textContent = "Fetching live data… token, pools, trades, on-chain authorities.";
 
   try {
+    // Provenance: when each source answered, for the "checked at" stamp and
+    // the Data sources panel. All times are real fetch times, never invented.
+    let gtAt = null, rpcAt = null, tradesAt = null;
+
     // 1. CoinGecko onchain: token + top pools (in parallel)
     const [tok, poolsJson] = await Promise.all([
       gt("/networks/solana/tokens/" + addr),
       gt("/networks/solana/tokens/" + addr + "/pools?page=1"),
     ]);
+    gtAt = new Date();
     const t = tok.data.attributes;
     const pools = poolsJson.data || [];
     if (!pools.length) throw new Error("No pools found for this token yet — it may be too new to trade.");
@@ -248,7 +268,7 @@ async function runCheck(addr) {
 
     // 2. Solana RPC: mint authority + freeze authority (on-chain truth)
     // undefined = could not be read; null = renounced/disabled on-chain.
-    let mintAuth = undefined, freezeAuth = undefined, holdersTop10 = null, holdersNote = null, supplyNum = 0;
+    let mintAuth = undefined, freezeAuth = undefined, holdersTop10 = null, holdersNote = null, supplyNum = 0, largestTop3 = [];
     try {
       const acct = await rpc("getAccountInfo", [addr, { encoding: "jsonParsed" }]);
       const info = acct && acct.data && acct.data.parsed && acct.data.parsed.info;
@@ -257,21 +277,23 @@ async function runCheck(addr) {
         freezeAuth = ("freezeAuthority" in info) ? info.freezeAuthority : undefined;
       }
     } catch (e) { holdersNote = "On-chain authority read failed (" + e.message + ")."; }
-    try {
-      const largest = await rpc("getTokenLargestAccounts", [addr]);
-      const supply = parseFloat(t.normalized_total_supply || t.total_supply || 0);
-      supplyNum = supply;
-      if (largest && largest.length && supply > 0) {
-        const top10 = largest.slice(0, 10).reduce((s, h) => s + parseFloat(h.uiAmount || 0), 0);
-        holdersTop10 = (top10 / supply) * 100;
-      }
-    } catch (e) { holdersNote = (holdersNote ? holdersNote + " " : "") + "Holder list refused by the public RPC (rate limit) — run the CLI check for the full holder breakdown."; }
+    // Holder concentration is NOT attempted from the browser: the public
+    // RPC blocks getTokenLargestAccounts (HTTP 403 / "Request blocked" on
+    // publicnode, HTTP 403 on mainnet-beta — verified 2026-12-04), and
+    // every blocked attempt logs a console error even though it is handled.
+    // The check stays "not verified" (+7 neutral, never guessed); the CLI
+    // reads the real distribution from the CoinGecko Pro API instead.
+    holdersNote = (holdersNote ? holdersNote + " " : "") + "The browser does not query holder data — the public RPC blocks getTokenLargestAccounts. Run the CLI check for the full holder breakdown.";
+    rpcAt = new Date();
 
     // 3. Recent trades (top pool)
     let tradesHtml = '<p class="hint">No recent trades found.</p>';
+    let tradesShown = 0;
     try {
       const tr = await gt("/networks/solana/pools/" + poolAddr + "/trades");
+      tradesAt = new Date();
       const list = (tr.data || []).slice(0, 8);
+      tradesShown = list.length;
       if (list.length) {
         tradesHtml = list.map((x) => {
           const a = x.attributes;
@@ -281,46 +303,66 @@ async function runCheck(addr) {
           if (a.from_token_address === addr && !isNaN(priceFrom)) usd = parseFloat(a.from_token_amount) * priceFrom;
           else if (!isNaN(priceTo)) usd = parseFloat(a.to_token_amount) * priceTo;
           const when = new Date(a.block_timestamp).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-          return `<div class="trade"><span class="${isBuy ? "buy" : "sell"}">${isBuy ? "BUY" : "SELL"}</span><span>${fmtUsd(usd)}</span><span class="t">${when}</span></div>`;
+          const txLink = a.tx_hash ? ` <a class="tx" href="https://solscan.io/tx/${esc(a.tx_hash)}" target="_blank" rel="noopener" title="View transaction on Solscan">↗</a>` : "";
+          return `<div class="trade"><span class="${isBuy ? "buy" : "sell"}">${isBuy ? "BUY" : "SELL"}</span><span>${fmtUsd(usd)}${txLink}</span><span class="t">${when}</span></div>`;
         }).join("");
       }
     } catch (e) { tradesHtml = '<p class="hint">Trades could not be loaded (' + esc(e.message) + ').</p>'; }
 
     // 4. Score the 7 checks — thresholds and points UNCHANGED.
+    // Shared provenance lines for the expandable raw panels: every number
+    // names its source and the time it was fetched.
+    const totalReserveAll = parseFloat(t.total_reserve_in_usd || 0);
+    const volAll24 = parseFloat((t.volume_usd || {}).h24 || 0);
+    const topShare = totalReserveAll > 0 ? (reserve / totalReserveAll) * 100 : null;
+    const srcGTPools = `<br><span class="raw-src">Source: GeckoTerminal — GET /networks/solana/tokens/${esc(addr)}/pools (page 1, ${pools.length} pool${pools.length === 1 ? "" : "s"} found), fetched ${fmtTimeShort(gtAt)}.</span>`;
+    const srcGTTok = `<br><span class="raw-src">Source: GeckoTerminal — GET /networks/solana/tokens/${esc(addr)}, fetched ${fmtTimeShort(gtAt)}.</span>`;
+    const srcRPCAcct = lastRpcHost
+      ? `<br><span class="raw-src">Source: Solana RPC getAccountInfo via ${esc(lastRpcHost)}, read ${fmtTimeShort(rpcAt)}.</span>`
+      : `<br><span class="raw-src">Source: Solana RPC getAccountInfo — no endpoint answered.</span>`;
+    const srcRPCHolders = lastRpcHost
+      ? `<br><span class="raw-src">Source: Solana RPC getTokenLargestAccounts via ${esc(lastRpcHost)}, read ${fmtTimeShort(rpcAt)}.</span>`
+      : `<br><span class="raw-src">Source: Solana RPC getTokenLargestAccounts — no endpoint answered.</span>`;
     let score = 0;
     const rows = [];
     const poolDate = new Date(pa.pool_created_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
     // 1 liquidity
-    if (reserve >= 100000) { score += 20; rows.push(checkRow("Liquidity looks deep", "Top pool holds " + fmtUsd(reserve) + " — a sale is unlikely to move the price much.", "pass", "+20", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000.")); }
-    else if (reserve >= 10000) { score += 10; rows.push(checkRow("Liquidity is thin", "Top pool holds only " + fmtUsd(reserve) + ". Even a modest sale can move the price a lot.", "warn", "+10", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000.")); }
-    else rows.push(checkRow("Liquidity is very low", "Top pool holds just " + fmtUsd(reserve) + ". This token is hard to sell without a big price drop.", "fail", "+0", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000."));
+    const liqCtx = (topShare !== null ? ` This pool is ${topShare.toFixed(1)}% of ${fmtUsd(totalReserveAll)} total reserve across ${pools.length} pool${pools.length === 1 ? "" : "s"}.` : "");
+    if (reserve >= 100000) { score += 20; rows.push(checkRow("Liquidity looks deep", "Top pool holds " + fmtUsd(reserve) + " — a sale is unlikely to move the price much.", "pass", "+20", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000." + liqCtx + srcGTPools)); }
+    else if (reserve >= 10000) { score += 10; rows.push(checkRow("Liquidity is thin", "Top pool holds only " + fmtUsd(reserve) + ". Even a modest sale can move the price a lot.", "warn", "+10", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000." + liqCtx + srcGTPools)); }
+    else rows.push(checkRow("Liquidity is very low", "Top pool holds just " + fmtUsd(reserve) + ". This token is hard to sell without a big price drop.", "fail", "+0", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000." + liqCtx + srcGTPools));
     // 2 pool age
-    if (poolAgeDays > 90) { score += 15; rows.push(checkRow("Pool has been around a while", "Top pool created " + timeAgo(pa.pool_created_at) + " — it survived more than 3 months.", "pass", "+15", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days.")); }
-    else if (poolAgeDays >= 7) { score += 7; rows.push(checkRow("Pool is still young", "Top pool created " + timeAgo(pa.pool_created_at) + ". New pools carry more risk.", "warn", "+7", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days.")); }
-    else rows.push(checkRow("Pool is brand new", "Top pool created " + timeAgo(pa.pool_created_at) + ". Most new pools die within a week.", "fail", "+0", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days."));
+    const ageCtx = " Pool: " + esc(pa.name || poolAddr) + " (" + shortAddr(poolAddr) + ").";
+    if (poolAgeDays > 90) { score += 15; rows.push(checkRow("Pool has been around a while", "Top pool created " + timeAgo(pa.pool_created_at) + " — it survived more than 3 months.", "pass", "+15", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days." + ageCtx + srcGTPools)); }
+    else if (poolAgeDays >= 7) { score += 7; rows.push(checkRow("Pool is still young", "Top pool created " + timeAgo(pa.pool_created_at) + ". New pools carry more risk.", "warn", "+7", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days." + ageCtx + srcGTPools)); }
+    else rows.push(checkRow("Pool is brand new", "Top pool created " + timeAgo(pa.pool_created_at) + ". Most new pools die within a week.", "fail", "+0", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days." + ageCtx + srcGTPools));
     // 3 mint authority
-    if (mintAuth === undefined) rows.push(checkRow("Mint authority: could not verify", "The on-chain mint account could not be read. Treat this as unknown, not as safe.", "unknown", "+7", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting. The CLI check reads it via the CoinGecko Pro API.")), score += 7;
-    else if (!mintAuth) { score += 15; rows.push(checkRow("No one can mint more tokens", "Mint authority is renounced on-chain — the supply cannot be inflated.", "pass", "+15", "<b>Raw:</b> mint authority: none (renounced) · read on-chain from the mint account.")); }
-    else rows.push(checkRow("Someone can still mint more tokens", "Mint authority is active (" + shortAddr(mintAuth) + "). New tokens can be created, diluting holders.", "fail", "+0", "<b>Raw:</b> mint authority: " + esc(mintAuth) + " · this key can create new tokens."));
+    if (mintAuth === undefined) rows.push(checkRow("Mint authority: could not verify", "The on-chain mint account could not be read. Treat this as unknown, not as safe.", "unknown", "+7", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting. The CLI check reads it via the CoinGecko Pro API." + srcRPCAcct)), score += 7;
+    else if (!mintAuth) { score += 15; rows.push(checkRow("No one can mint more tokens", "Mint authority is renounced on-chain — the supply cannot be inflated.", "pass", "+15", "<b>Raw:</b> mint authority: none (renounced) · read on-chain from the mint account." + srcRPCAcct)); }
+    else rows.push(checkRow("Someone can still mint more tokens", "Mint authority is active (" + shortAddr(mintAuth) + "). New tokens can be created, diluting holders.", "fail", "+0", "<b>Raw:</b> mint authority: " + esc(mintAuth) + " · this key can create new tokens." + srcRPCAcct));
     // 4 freeze authority
-    if (freezeAuth === undefined) rows.push(checkRow("Freeze authority: could not verify", "The on-chain mint account could not be read.", "unknown", "+5", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting.")), score += 5;
-    else if (!freezeAuth) { score += 10; rows.push(checkRow("No one can freeze your tokens", "Freeze authority is disabled on-chain.", "pass", "+10", "<b>Raw:</b> freeze authority: none (disabled) · read on-chain from the mint account.")); }
-    else rows.push(checkRow("Someone can freeze tokens", "Freeze authority is active (" + shortAddr(freezeAuth) + "). The holder of that key can freeze accounts. Normal for regulated stablecoins — a red flag for a memecoin.", "warn", "+0", "<b>Raw:</b> freeze authority: " + esc(freezeAuth) + " · active freeze keys are normal for regulated stablecoins, a red flag for a memecoin."));
+    if (freezeAuth === undefined) rows.push(checkRow("Freeze authority: could not verify", "The on-chain mint account could not be read.", "unknown", "+5", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting." + srcRPCAcct)), score += 5;
+    else if (!freezeAuth) { score += 10; rows.push(checkRow("No one can freeze your tokens", "Freeze authority is disabled on-chain.", "pass", "+10", "<b>Raw:</b> freeze authority: none (disabled) · read on-chain from the mint account." + srcRPCAcct)); }
+    else rows.push(checkRow("Someone can freeze tokens", "Freeze authority is active (" + shortAddr(freezeAuth) + "). The holder of that key can freeze accounts. Normal for regulated stablecoins — a red flag for a memecoin.", "warn", "+0", "<b>Raw:</b> freeze authority: " + esc(freezeAuth) + " · active freeze keys are normal for regulated stablecoins, a red flag for a memecoin." + srcRPCAcct));
     // 5 holders
-    if (holdersTop10 === null) { score += 7; rows.push(checkRow("Holder concentration: not verified", (holdersNote || "The public RPC did not return holder data.") + " The CLI check reads it from the CoinGecko Pro API.", "unknown", "+7", "<b>Raw:</b> getTokenLargestAccounts refused by the public RPC · not guessed, marked not verified.")); }
-    else if (holdersTop10 < 30) { score += 15; rows.push(checkRow("Holdings are spread out", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply — no small group can dump on everyone.", "pass", "+15", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%.")); }
-    else if (holdersTop10 <= 50) { score += 7; rows.push(checkRow("Holdings are fairly concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A few wallets selling could hurt the price.", "warn", "+7", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%.")); }
-    else rows.push(checkRow("Holdings are very concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A small group controls most of the token.", "fail", "+0", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%."));
+    const top3Html = largestTop3.length
+      ? "<br><b>Largest holders:</b> " + largestTop3.map((h, i) => (i + 1) + ") " + shortAddr(h.addr) + " — " + fmtNum(h.amt) + " (" + h.pct.toFixed(1) + "%)").join(" · ")
+      : "";
+    if (holdersTop10 === null) { score += 7; rows.push(checkRow("Holder concentration: not verified", holdersNote || "The public RPC did not return holder data. The CLI check reads it from the CoinGecko Pro API.", "unknown", "+7", "<b>Raw:</b> getTokenLargestAccounts is blocked on the public RPC (HTTP 403 / 'Request blocked', verified 2026-12-04), so the browser does not attempt it — no holder data, marked not verified, never guessed.")); }
+    else if (holdersTop10 < 30) { score += 15; rows.push(checkRow("Holdings are spread out", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply — no small group can dump on everyone.", "pass", "+15", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%." + top3Html + srcRPCHolders)); }
+    else if (holdersTop10 <= 50) { score += 7; rows.push(checkRow("Holdings are fairly concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A few wallets selling could hurt the price.", "warn", "+7", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%." + top3Html + srcRPCHolders)); }
+    else rows.push(checkRow("Holdings are very concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A small group controls most of the token.", "fail", "+0", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%." + top3Html + srcRPCHolders));
     // 6 sell pressure
     const buys = tx24.buys || 0, sells = tx24.sells || 0;
-    if (buys + sells === 0) { score += 7; rows.push(checkRow("No trades in the last 24h", "Nobody bought or sold in the top pool in 24h — this token is quiet, maybe dead.", "unknown", "+7", "<b>Raw:</b> top pool, last 24h: 0 buys / 0 sells.")); }
-    else if (sells <= buys) { score += 15; rows.push(checkRow("Buyers outnumber sellers", buys + " buys vs " + sells + " sells in the last 24h.", "pass", "+15", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys.")); }
-    else if (sells <= 2 * buys) { score += 7; rows.push(checkRow("More sellers than buyers", sells + " sells vs " + buys + " buys in the last 24h — selling pressure is building.", "warn", "+7", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys.")); }
-    else rows.push(checkRow("Heavy selling", sells + " sells vs " + buys + " buys in the last 24h — sellers dominate.", "fail", "+0", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys."));
+    const ratio = buys > 0 ? (sells / buys).toFixed(2) + "×" : "–";
+    if (buys + sells === 0) { score += 7; rows.push(checkRow("No trades in the last 24h", "Nobody bought or sold in the top pool in 24h — this token is quiet, maybe dead.", "unknown", "+7", "<b>Raw:</b> top pool, last 24h: 0 buys / 0 sells." + srcGTPools)); }
+    else if (sells <= buys) { score += 15; rows.push(checkRow("Buyers outnumber sellers", buys + " buys vs " + sells + " sells in the last 24h.", "pass", "+15", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · sell/buy ratio " + ratio + " · full points when sells ≤ buys." + srcGTPools)); }
+    else if (sells <= 2 * buys) { score += 7; rows.push(checkRow("More sellers than buyers", sells + " sells vs " + buys + " buys in the last 24h — selling pressure is building.", "warn", "+7", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · sell/buy ratio " + ratio + " · full points when sells ≤ buys." + srcGTPools)); }
+    else rows.push(checkRow("Heavy selling", sells + " sells vs " + buys + " buys in the last 24h — sellers dominate.", "fail", "+0", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · sell/buy ratio " + ratio + " · full points when sells ≤ buys." + srcGTPools));
     // 7 volume
-    if (vol24 >= 10000) { score += 10; rows.push(checkRow("Trading is active", "24h volume in the top pool is " + fmtUsd(vol24) + ".", "pass", "+10", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000.")); }
-    else if (vol24 >= 1000) { score += 5; rows.push(checkRow("Trading is slow", "24h volume in the top pool is only " + fmtUsd(vol24) + ".", "warn", "+5", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000.")); }
-    else rows.push(checkRow("Almost no trading", "24h volume in the top pool is just " + fmtUsd(vol24) + ". Hard to buy or sell at a fair price.", "fail", "+0", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000."));
+    if (vol24 >= 10000) { score += 10; rows.push(checkRow("Trading is active", "24h volume in the top pool is " + fmtUsd(vol24) + ".", "pass", "+10", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · all pools combined " + fmtUsd(volAll24) + " in 24h · full points at ≥ $10,000 · partial at ≥ $1,000." + srcGTPools)); }
+    else if (vol24 >= 1000) { score += 5; rows.push(checkRow("Trading is slow", "24h volume in the top pool is only " + fmtUsd(vol24) + ".", "warn", "+5", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · all pools combined " + fmtUsd(volAll24) + " in 24h · full points at ≥ $10,000 · partial at ≥ $1,000." + srcGTPools)); }
+    else rows.push(checkRow("Almost no trading", "24h volume in the top pool is just " + fmtUsd(vol24) + ". Hard to buy or sell at a fair price.", "fail", "+0", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · all pools combined " + fmtUsd(volAll24) + " in 24h · full points at ≥ $10,000 · partial at ≥ $1,000." + srcGTPools));
 
     // 5. Render
     const verdict = score >= 75 ? ["SAFE", "Looks OK", "v-safe", "#3ecf6f", "Nothing in these 7 checks looks bad. That is not a guarantee — but there is no hard flag here."]
@@ -333,8 +375,12 @@ async function runCheck(addr) {
     $("ringFg").style.stroke = verdict[3];
 
     const img = $("tokenImg");
+    // Only reveal the logo once it has actually loaded: coin-images is
+    // slow through some proxies, and a half-loaded <img> renders as a
+    // blank dark circle. Error (or a never-arriving image) stays hidden.
+    img.onload = () => { img.style.display = ""; };
     img.onerror = () => { img.style.display = "none"; };
-    if (t.image_url) { img.src = t.image_url; img.style.display = ""; } else { img.removeAttribute("src"); img.style.display = "none"; }
+    if (t.image_url) { img.style.display = "none"; img.src = t.image_url; if (img.complete && img.naturalWidth > 0) img.style.display = ""; } else { img.removeAttribute("src"); img.style.display = "none"; }
     img.alt = (t.symbol || "") + " logo";
     $("tokenName").textContent = t.name || "Unknown token";
     $("tokenSymbol").textContent = t.symbol || "?";
@@ -348,7 +394,16 @@ async function runCheck(addr) {
 
     $("checks").innerHTML = rows.join("");
     renderScoreBar();
+    const checkedAt = new Date();
+    const gtTokenUrl = "https://www.geckoterminal.com/solana/tokens/" + addr;
+    $("checkedAt").textContent = "Checked " + fmtTime(checkedAt) + " — live data, fetched in your browser at check time.";
+    $("tokenGtLink").href = gtTokenUrl;
+    $("tokenPoolsLink").href = gtTokenUrl;
+    $("factsAt").textContent = "fetched " + fmtTimeShort(gtAt);
+    $("poolAt").textContent = "fetched " + fmtTimeShort(gtAt);
+    $("tradesAt").textContent = tradesAt ? "fetched " + fmtTimeShort(tradesAt) : "could not be loaded";
     $("pName").textContent = pa.name || poolAddr;
+    $("pAddr").textContent = poolAddr;
     $("pAge").textContent = poolDate + " (" + timeAgo(pa.pool_created_at) + ")";
     $("pReserve").textContent = fmtUsd(reserve);
     $("pVol").textContent = fmtUsd(vol24);
@@ -359,18 +414,36 @@ async function runCheck(addr) {
     gl.textContent = "Open " + (pa.name || "this pool") + " on GeckoTerminal ↗";
     $("trades").innerHTML = tradesHtml;
 
+    // Data sources panel — the exact calls behind every number above.
+    $("dsCheckedAt").textContent = fmtTime(checkedAt);
+    $("dsPools").textContent = pools.length + " pools (top = largest reserve: " + (pa.name || shortAddr(poolAddr)) + ")";
+    $("dsTrades").textContent = tradesShown + " latest trades in the top pool";
+    $("dsRpc").textContent = lastRpcHost || "none answered — authority reads failed";
+    $("dsEndpoints").textContent =
+      "GET api.geckoterminal.com/api/v2/networks/solana/tokens/" + addr + "\n" +
+      "  token — price, market cap, FDV, 24h volume, total reserve · fetched " + fmtTimeShort(gtAt) + "\n" +
+      "GET api.geckoterminal.com/api/v2/networks/solana/tokens/" + addr + "/pools?page=1\n" +
+      "  pools — reserve, 24h volume, 24h buys/sells, price change, pool age · " + pools.length + " pools\n" +
+      "GET api.geckoterminal.com/api/v2/networks/solana/pools/" + poolAddr + "/trades\n" +
+      "  trades — latest trades in the top pool" + (tradesAt ? " · fetched " + fmtTimeShort(tradesAt) : " · failed to load") + "\n" +
+      "Solana JSON-RPC getAccountInfo(" + addr + ") — mint + freeze authority\n" +
+      "  " + (lastRpcHost || "no endpoint answered") + (rpcAt ? " · read " + fmtTimeShort(rpcAt) : "") + "\n" +
+      "Solana JSON-RPC getTokenLargestAccounts(" + addr + ") — top-10 holder share\n" +
+      "  not attempted in the browser — the public RPC blocks this method (HTTP 403 / 'Request blocked'); run the CLI check for the CoinGecko Pro holder breakdown";
+
     lastResult = {
       addr, name: t.name || "Unknown token", symbol: t.symbol || "?",
       score, verdict: verdict[0], sub: verdict[1],
       checks: lastChecksMeta.slice(),
       url: location.origin + location.pathname + "?token=" + addr,
+      checkedAt: fmtTime(checkedAt),
     };
     saveHistory({ addr, name: lastResult.name, symbol: lastResult.symbol, score, verdict: verdict[0], ts: Date.now() });
     renderHistory();
 
     $("result").classList.remove("hidden");
     status.className = "status ok";
-    status.textContent = "Checked just now — live data from CoinGecko + Solana.";
+    status.textContent = "Checked " + fmtTimeShort(checkedAt) + " — live data from CoinGecko + Solana.";
     animateScore(score);
     $("result").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {

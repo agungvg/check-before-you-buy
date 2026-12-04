@@ -22,7 +22,7 @@ Anyone can paste a token address into a swap and buy in seconds — but nothing 
    - Top-10 holder share
    - Sell pressure (24h sells vs buys)
    - 24h volume
-3. Verdict: **SAFE (≥75) / CAUTION (45–74) / RISKY (<45)**, with every check shown as pass / warn / fail / not-verified, plus the raw numbers, the top pool, recent trades, and a GeckoTerminal link. Tap any check to see the raw numbers behind it. Copy the verdict as text, or copy a link to the check, and your recent checks are saved in the browser (localStorage only) so you can re-run one with a tap.
+3. Verdict: **SAFE (≥75) / CAUTION (45–74) / RISKY (<45)**, with every check shown as pass / warn / fail / not-verified, plus the raw numbers, the top pool, recent trades, and a GeckoTerminal link. Tap any check to see the raw numbers behind it. Copy the verdict as text, or copy a link to the check, and your recent checks are saved in the browser (localStorage only) so you can re-run one with a tap. Every result is stamped with its check time, every number names its source and fetch time, and a Data sources panel lists the exact CoinGecko endpoints and Solana RPC methods used.
 
 Verified live 2026-12-04: **BONK — SAFE 92/100** in the redesign audit (score moves with live data — the 2026-12-03 run was 84/100); **USDC — CAUTION 56/100** this run, RISKY 44/100 in an earlier run (mint and freeze authorities active — normal for a regulated stablecoin, and the app says so in plain language instead of hiding it; the exact score moves with the live 24h buy/sell balance and with whether the public RPC answers the authority read).
 
@@ -75,4 +75,4 @@ Data: [CoinGecko](https://www.coingecko.com/) Onchain API (GeckoTerminal). Pool 
 
 No trading, no wallet, no swap, no price predictions. A SAFE verdict means "nothing in these 7 checks looks bad" — it cannot prove a token is honest. A RISKY verdict means at least one hard flag — not proof of a scam. Not financial advice.
 
-Known limits, stated on the page too: the public Solana RPC blocks the `getTokenLargestAccounts` method, so holder concentration in the browser is usually "not verified" (the CLI reads it from the CoinGecko Pro API instead); the top pool is the largest-reserve pool on the first page of pools; the public GeckoTerminal API is rate-limited (30 calls/min), so heavy use may ask you to wait a minute.
+Known limits, stated on the page too: the public Solana RPC blocks the `getTokenLargestAccounts` method, so the browser does not attempt it and holder concentration is "not verified" there (the CLI reads it from the CoinGecko Pro API instead); the top pool is the largest-reserve pool on the first page of pools; the public GeckoTerminal API is rate-limited (30 calls/min), so heavy use may ask you to wait a minute.

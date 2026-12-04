@@ -22,12 +22,6 @@
     <span class="eyebrow">🛡️ Read-only · No wallet · No sign-in</span>
     <h1>Should you buy this token?<br><span class="hl">Check first. In plain English.</span></h1>
     <p class="sub">Paste a Solana token address. We check its liquidity, pool age, mint &amp; freeze authority, holder concentration and sell pressure — then give you a straight answer before you swap.</p>
-    <div class="stat-strip">
-      <div class="stat"><b class="lime">7</b><span>transparent checks, every one explained</span></div>
-      <div class="stat"><b>100</b><span>points — one score, no black box</span></div>
-      <div class="stat"><b class="purp">Live</b><span>CoinGecko onchain data, fetched now</span></div>
-      <div class="stat"><b class="purp">On-chain</b><span>mint &amp; freeze read from Solana itself</span></div>
-    </div>
   </section>
 
   <div class="card input-card">
@@ -46,13 +40,11 @@
     <div id="status" class="status" role="status"></div>
   </div>
 
-  <div id="historyCard" class="card hidden">
-    <div class="hist-head">
-      <h3 style="margin:0">Recent checks</h3>
-      <button class="linklike" id="clearHistory" type="button">Clear</button>
-    </div>
-    <p class="hint" style="margin:4px 0 0">Saved only in this browser. Tap one to check it again.</p>
-    <div id="historyList"></div>
+  <div class="stat-strip">
+    <div class="stat"><b class="lime">7</b><span>transparent checks, every one explained</span></div>
+    <div class="stat"><b>100</b><span>points — one score, no black box</span></div>
+    <div class="stat"><b class="purp">Live</b><span>CoinGecko onchain data, fetched now</span></div>
+    <div class="stat"><b class="purp">On-chain</b><span>mint &amp; freeze read from Solana itself</span></div>
   </div>
 
   <div id="result" class="hidden">
@@ -70,6 +62,7 @@
         <p id="verdictWhy">–</p>
         <div class="scorebar" id="scoreBar" title="Points earned per check"></div>
         <div class="scorebar-note" id="scoreBarNote">–</div>
+        <div class="checked-at" id="checkedAt">–</div>
         <div class="verdict-actions">
           <button class="ghost" id="copyResult" type="button">⧉ Copy result</button>
           <button class="ghost" id="copyLink" type="button">🔗 Copy link to this check</button>
@@ -81,10 +74,11 @@
       <div class="token-head">
         <img id="tokenImg" alt="" src="">
         <div>
-          <div class="name"><span id="tokenName">–</span> (<span id="tokenSymbol">–</span>)</div>
+          <div class="name"><a id="tokenGtLink" href="#" target="_blank" rel="noopener"><span id="tokenName">–</span> (<span id="tokenSymbol">–</span>)</a></div>
           <div class="addr" id="tokenAddr">–</div>
         </div>
       </div>
+      <p class="src-tag">Source: <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> onchain (GeckoTerminal) — token snapshot at check time · <span id="factsAt">–</span></p>
       <div class="facts">
         <div><b>Price</b><span id="fPrice">–</span></div>
         <div><b>Market cap</b><span id="fMcap">–</span></div>
@@ -93,18 +87,22 @@
         <div><b>Total reserve (all pools)</b><span id="fReserve">–</span></div>
         <div><b>Top pool</b><span id="fPool">–</span></div>
       </div>
+      <p style="margin:12px 0 0"><a id="tokenPoolsLink" href="#" target="_blank" rel="noopener">View all pools for this token on GeckoTerminal ↗</a></p>
     </div>
 
     <div class="card">
       <h3>The 7 checks</h3>
       <p class="checks-note">Tap any check to see the raw numbers behind it.</p>
+      <p class="thresholds">Verdict bands — <b class="safe">SAFE ≥ 75</b> · <b class="caution">CAUTION 45–74</b> · <b class="risky">RISKY &lt; 45</b> out of 100 points. Every check below shows its own thresholds in its raw numbers.</p>
       <div id="checks"></div>
     </div>
 
     <div class="card">
       <h3>Top pool</h3>
+      <p class="src-tag">Source: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a> — largest-reserve pool for this token · <span id="poolAt">–</span></p>
       <table>
         <tr><td>Pool</td><td id="pName">–</td></tr>
+        <tr><td>Pool address</td><td id="pAddr">–</td></tr>
         <tr><td>Pool created</td><td id="pAge">–</td></tr>
         <tr><td>Reserve in pool</td><td id="pReserve">–</td></tr>
         <tr><td>24h volume</td><td id="pVol">–</td></tr>
@@ -116,8 +114,31 @@
 
     <div class="card">
       <h3>Recent trades (top pool)</h3>
+      <p class="src-tag">Source: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a> — latest trades in the top pool, each linked to its on-chain transaction · <span id="tradesAt">–</span></p>
       <div id="trades"><p class="hint">Loading…</p></div>
     </div>
+
+    <div class="card" id="dsCard">
+      <h3>Data sources — where every number comes from</h3>
+      <p class="checks-note">Fetched live in your browser at check time — no snapshot, no cached numbers. Same standard as the <a href="https://longtail-sol-backtester.vercel.app/" target="_blank" rel="noopener">LongTail Backtester</a> provenance panel.</p>
+      <div class="ds-grid">
+        <div class="wide"><b>Checked at</b><span id="dsCheckedAt">–</span></div>
+        <div><b>Pools found</b><span id="dsPools">–</span></div>
+        <div><b>Trades shown</b><span id="dsTrades">–</span></div>
+        <div><b>Solana RPC that answered</b><span id="dsRpc">–</span></div>
+      </div>
+      <pre class="ds-code" id="dsEndpoints">–</pre>
+      <p class="ds-note">Every price, volume, pool and trade number on this page came from <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> (GeckoTerminal). Mint / freeze authority and holder data came from Solana mainnet JSON-RPC. No other source. <a href="https://github.com/agungvg/check-before-you-buy" target="_blank" rel="noopener">Reproduce it — check.py ↗</a></p>
+    </div>
+  </div>
+
+  <div id="historyCard" class="card hidden">
+    <div class="hist-head">
+      <h3 style="margin:0">Recent checks</h3>
+      <button class="linklike" id="clearHistory" type="button">Clear</button>
+    </div>
+    <p class="hint" style="margin:4px 0 0">Saved only in this browser. Tap one to check it again.</p>
+    <div id="historyList"></div>
   </div>
 
   <div class="card how">
@@ -132,7 +153,7 @@
 
   <div class="card foot">
     <b>What this is not.</b> A SAFE verdict means "nothing in these 7 checks looks bad" — it cannot prove a token is honest. A RISKY verdict means at least one hard flag — not proof of a scam. Always do your own research, and never invest more than you can afford to lose.<br><br>
-    Data: <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> onchain (GeckoTerminal) API + Solana mainnet RPC, read live in your browser. Mint / freeze authority is read directly from the token's on-chain mint account. Holder concentration comes from the public Solana RPC when it answers; if it refuses, the check is marked "not verified" — never guessed. The command-line version of this check uses the CoinGecko Pro API (see the repo README).<br><br>
+    Data: <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> onchain (GeckoTerminal) API + Solana mainnet RPC, read live in your browser. Mint / freeze authority is read directly from the token's on-chain mint account. Holder concentration is not read in the browser — the public RPC blocks that method — so the check is marked "not verified", never guessed; the command-line version reads it from the CoinGecko Pro API (see the repo README).<br><br>
     No wallet, no trading, no sign-in. Built for the Long Tail hackathon, Consumer Apps track.
     <div class="disc"><b>⚠️ Not financial advice.</b> This tool is a research aid, not a recommendation to buy or sell anything. Scores come from public on-chain data at check time and can change within minutes. Always do your own research.</div>
   </div>
