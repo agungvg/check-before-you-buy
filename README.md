@@ -22,9 +22,9 @@ Anyone can paste a token address into a swap and buy in seconds — but nothing 
    - Top-10 holder share
    - Sell pressure (24h sells vs buys)
    - 24h volume
-3. Verdict: **SAFE (≥75) / CAUTION (45–74) / RISKY (<45)**, with every check shown as pass / warn / fail / not-verified, plus the raw numbers, the top pool, recent trades, and a GeckoTerminal link.
+3. Verdict: **SAFE (≥75) / CAUTION (45–74) / RISKY (<45)**, with every check shown as pass / warn / fail / not-verified, plus the raw numbers, the top pool, recent trades, and a GeckoTerminal link. Tap any check to see the raw numbers behind it. Copy the verdict as text, or copy a link to the check, and your recent checks are saved in the browser (localStorage only) so you can re-run one with a tap.
 
-Verified live 2026-12-03: **BONK — SAFE 84/100** (mint renounced, freeze disabled, pool 7 months old); **USDC — 44–52/100, CAUTION/RISKY borderline** (mint and freeze authorities active — normal for a regulated stablecoin, and the app says so in plain language instead of hiding it; the exact score moves with the live 24h buy/sell balance — the CLI run scored 52, a later web run 44 when sells edged past buys).
+Verified live 2026-12-04: **BONK — SAFE 92/100** in the redesign audit (score moves with live data — the 2026-12-03 run was 84/100); **USDC — CAUTION 56/100** this run, RISKY 44/100 in an earlier run (mint and freeze authorities active — normal for a regulated stablecoin, and the app says so in plain language instead of hiding it; the exact score moves with the live 24h buy/sell balance and with whether the public RPC answers the authority read).
 
 ## How CoinGecko API is used
 

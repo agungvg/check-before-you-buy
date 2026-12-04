@@ -5,42 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Check Before You Buy — Pre-Swap Token Check for Solana</title>
 <meta name="description" content="Paste a Solana token address and get a plain-language safety check — liquidity, pool age, mint and freeze authority, holder concentration, sell pressure — before you swap.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%238dc63f'/%3E%3Cpath d='M12 3.5 19 6v5.5c0 4.3-2.9 7.4-7 8.5-4.1-1.1-7-4.2-7-8.5V6l7-2.5Z' fill='none' stroke='%230b0e14' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='m8.7 12 2.3 2.3 4.3-4.6' fill='none' stroke='%230b0e14' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="wrap">
-  <div class="topbar"><span class="dot"></span> Check Before You Buy <small>Solana · CoinGecko data</small></div>
+  <header class="topbar">
+    <div class="logo-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 20 5.5v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6l8-3Z" fill="#0b0e14" opacity=".28"/><path d="M12 2.5 20 5.5v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6l8-3Z" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="m8.5 12 2.4 2.4L15.7 9.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="brand">Check Before You Buy<small>Pre-swap token check · Solana</small></div>
+    <div class="live-pill"><span class="dot"></span> Live · CoinGecko + Solana</div>
+  </header>
 
-  <h1>Should you buy this token?<br><span class="hl">Check first. In plain English.</span></h1>
-  <p class="sub">Paste a Solana token address. We check its liquidity, pool age, mint &amp; freeze authority, holder concentration and sell pressure — then give you a straight answer.</p>
+  <section class="hero">
+    <span class="eyebrow">🛡️ Read-only · No wallet · No sign-in</span>
+    <h1>Should you buy this token?<br><span class="hl">Check first. In plain English.</span></h1>
+    <p class="sub">Paste a Solana token address. We check its liquidity, pool age, mint &amp; freeze authority, holder concentration and sell pressure — then give you a straight answer before you swap.</p>
+    <div class="stat-strip">
+      <div class="stat"><b class="lime">7</b><span>transparent checks, every one explained</span></div>
+      <div class="stat"><b>100</b><span>points — one score, no black box</span></div>
+      <div class="stat"><b class="purp">Live</b><span>CoinGecko onchain data, fetched now</span></div>
+      <div class="stat"><b class="purp">On-chain</b><span>mint &amp; freeze read from Solana itself</span></div>
+    </div>
+  </section>
 
-  <div class="card">
+  <div class="card input-card">
     <div class="input-row">
-      <input id="addr" type="text" placeholder="Solana token address, e.g. EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" autocomplete="off" spellcheck="false">
+      <input id="addr" type="text" placeholder="Solana token address, e.g. EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" autocomplete="off" spellcheck="false" aria-label="Solana token address">
       <button id="go">Check token</button>
     </div>
     <div class="chips">
-      <span>Try one:</span>
+      <span class="lbl">Try one:</span>
       <button class="chip" data-addr="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
       <button class="chip" data-addr="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
+      <button class="chip" data-addr="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
       <button class="chip" data-addr="Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB">USDT</button>
     </div>
     <p class="hint">Read-only. No wallet, no sign-in, no private keys — ever.</p>
-    <div id="status" class="status"></div>
+    <div id="status" class="status" role="status"></div>
+  </div>
+
+  <div id="historyCard" class="card hidden">
+    <div class="hist-head">
+      <h3 style="margin:0">Recent checks</h3>
+      <button class="linklike" id="clearHistory" type="button">Clear</button>
+    </div>
+    <p class="hint" style="margin:4px 0 0">Saved only in this browser. Tap one to check it again.</p>
+    <div id="historyList"></div>
   </div>
 
   <div id="result" class="hidden">
     <div class="card verdict" id="verdictCard">
       <div class="ring">
-        <svg width="110" height="110" viewBox="0 0 110 110">
-          <circle cx="55" cy="55" r="46" fill="none" stroke="#262f4a" stroke-width="9"/>
-          <circle id="ringFg" cx="55" cy="55" r="46" fill="none" stroke="#8dc63f" stroke-width="9" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289"/>
+        <svg width="140" height="140" viewBox="0 0 140 140">
+          <circle cx="70" cy="70" r="60" fill="none" stroke="#262f4a" stroke-width="10"/>
+          <circle id="ringFg" cx="70" cy="70" r="60" fill="none" stroke="#8dc63f" stroke-width="10" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="377"/>
         </svg>
         <div class="num"><span id="scoreNum">–</span><small>out of 100</small></div>
       </div>
-      <div>
+      <div style="flex:1; min-width:0">
+        <span class="badge" id="verdictBadge">Verdict</span>
         <h2 id="verdictWord">–</h2>
         <p id="verdictWhy">–</p>
+        <div class="scorebar" id="scoreBar" title="Points earned per check"></div>
+        <div class="scorebar-note" id="scoreBarNote">–</div>
+        <div class="verdict-actions">
+          <button class="ghost" id="copyResult" type="button">⧉ Copy result</button>
+          <button class="ghost" id="copyLink" type="button">🔗 Copy link to this check</button>
+        </div>
       </div>
     </div>
 
@@ -64,6 +97,7 @@
 
     <div class="card">
       <h3>The 7 checks</h3>
+      <p class="checks-note">Tap any check to see the raw numbers behind it.</p>
       <div id="checks"></div>
     </div>
 
@@ -86,10 +120,21 @@
     </div>
   </div>
 
+  <div class="card how">
+    <h3>How it works</h3>
+    <p class="lede">Three steps, about ten seconds, no account.</p>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><b>Paste an address</b><span>Copy a Solana token mint address from any swap or explorer — or tap USDC, BONK, WIF or USDT above.</span></div>
+      <div class="step"><div class="n">2</div><b>We fetch live data</b><span>CoinGecko onchain data for the token and its pools, plus the mint &amp; freeze authorities read straight from Solana.</span></div>
+      <div class="step"><div class="n">3</div><b>You get a verdict</b><span>SAFE, CAUTION or RISKY out of 100 — with every check explained in one sentence and the raw numbers one tap away.</span></div>
+    </div>
+  </div>
+
   <div class="card foot">
     <b>What this is not.</b> A SAFE verdict means "nothing in these 7 checks looks bad" — it cannot prove a token is honest. A RISKY verdict means at least one hard flag — not proof of a scam. Always do your own research, and never invest more than you can afford to lose.<br><br>
     Data: <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a> onchain (GeckoTerminal) API + Solana mainnet RPC, read live in your browser. Mint / freeze authority is read directly from the token's on-chain mint account. Holder concentration comes from the public Solana RPC when it answers; if it refuses, the check is marked "not verified" — never guessed. The command-line version of this check uses the CoinGecko Pro API (see the repo README).<br><br>
     No wallet, no trading, no sign-in. Built for the Long Tail hackathon, Consumer Apps track.
+    <div class="disc"><b>⚠️ Not financial advice.</b> This tool is a research aid, not a recommendation to buy or sell anything. Scores come from public on-chain data at check time and can change within minutes. Always do your own research.</div>
   </div>
 </div>
 <script src="app.js"></script>

@@ -39,6 +39,7 @@ It analyses Solana onchain data and reads the chain directly: token pools on Sol
 
 **Demo video (≤3 min, YouTube / Loom / X link):**
 TODO — Lyso posts demo-video-consumer.mp4 on X himself and pastes the tweet URL here. File: ~/workspace/hackenproof/long-tail/consumer/demo-video-consumer.mp4 (kept out of git; do NOT upload it anywhere without his say-so).
+> ⚠️ REDESIGN 2026-12-04: the site was redesigned after this video was recorded (new hero, stat strip, How-it-works, history, copy/share, expandable raw numbers). The video shows the OLD design — re-record it before submitting so the demo matches the live site.
 
 **Tweet Link (optional):**
 Same X post as the demo video, once posted.

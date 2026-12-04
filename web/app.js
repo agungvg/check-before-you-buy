@@ -2,7 +2,10 @@
    Live data, in the browser, no key needed:
    - CoinGecko onchain (GeckoTerminal) public API: token, pools, trades.
    - Solana mainnet JSON-RPC: mint authority, freeze authority, largest holders.
-   No wallet, no signing, no backend. */
+   No wallet, no signing, no backend.
+   Scoring (7 checks, 100 points, SAFE >= 75 / CAUTION 45-74 / RISKY < 45)
+   is unchanged — this file only adds presentation: expandable raw numbers,
+   recent-check history, copy/share, animated verdict. */
 "use strict";
 
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -10,6 +13,9 @@ const GT = "https://api.geckoterminal.com/api/v2";
 // requests (HTTP 403 "Access forbidden" — it works from curl, not from a
 // page), so publicnode is primary and mainnet-beta is the fallback.
 const RPCS = ["https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"];
+const CHECK_MAX = [20, 15, 15, 10, 15, 15, 10]; // max points per check, in order
+const HIST_KEY = "cbub-history-v1";
+const HIST_MAX = 8;
 
 const $ = (id) => document.getElementById(id);
 const fmtUsd = (n) => {
@@ -34,6 +40,8 @@ const timeAgo = (iso) => {
   return (d / 365).toFixed(1) + " years ago";
 };
 const shortAddr = (a) => a.slice(0, 6) + "…" + a.slice(-4);
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 async function gt(path) {
   const r = await fetch(GT + path, { headers: { Accept: "application/json" } });
@@ -60,16 +68,157 @@ async function rpc(method, params) {
   throw lastErr || new Error("Solana RPC failed");
 }
 
-function checkRow(title, detail, state, pts) {
+// Per-run bookkeeping for the score bar + copy/share (presentation only).
+let lastPts = [];
+let lastChecksMeta = [];
+let lastResult = null;
+
+function checkRow(title, detail, state, pts, raw) {
   const mark = { pass: "✓", warn: "!", fail: "✕", unknown: "?" }[state];
-  return `<div class="check ${state}"><div class="mark">${mark}</div>` +
+  lastPts.push(parseInt(pts, 10) || 0);
+  lastChecksMeta.push({ title, state, pts });
+  const rawHtml = raw ? `<div class="raw">${raw}</div>` : "";
+  return `<div class="check ${state}" tabindex="0" role="button" aria-expanded="false"><div class="check-main"><div class="mark">${mark}</div>` +
     `<div><div class="t">${title}</div><div class="d">${detail}</div></div>` +
-    `<div class="pts">${pts}</div></div>`;
+    `<div class="pts">${pts}</div><div class="chev">▾</div></div>${rawHtml}</div>`;
+}
+
+/* ---------- recent-check history (localStorage, corrupt-safe) ---------- */
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HIST_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((h) => h && typeof h.addr === "string" && typeof h.score === "number"
+      && typeof h.symbol === "string" && typeof h.name === "string" && typeof h.verdict === "string");
+  } catch (e) {
+    try { localStorage.removeItem(HIST_KEY); } catch (_) {}
+    return [];
+  }
+}
+function saveHistory(entry) {
+  try {
+    const list = loadHistory().filter((h) => h.addr !== entry.addr);
+    list.unshift(entry);
+    localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX)));
+  } catch (e) { /* storage full or unavailable — history is a nice-to-have */ }
+}
+function verdictClass(score) { return score >= 75 ? "safe" : score >= 45 ? "caution" : "risky"; }
+function renderHistory() {
+  const card = $("historyCard"), listEl = $("historyList");
+  const list = loadHistory();
+  if (!list.length) { card.classList.add("hidden"); listEl.innerHTML = ""; return; }
+  card.classList.remove("hidden");
+  listEl.innerHTML = list.map((h) => {
+    const when = new Date(h.ts).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return `<button class="hist-row" type="button" data-addr="${esc(h.addr)}">` +
+      `<span><span class="sym">${esc(h.symbol)}</span> <span class="meta">${esc(h.name)} · ${esc(when)}</span></span>` +
+      `<span class="score-badge ${verdictClass(h.score)}">${esc(h.verdict)} ${h.score}</span></button>`;
+  }).join("");
+}
+$("clearHistory").addEventListener("click", () => {
+  try { localStorage.removeItem(HIST_KEY); } catch (e) {}
+  renderHistory();
+});
+$("historyList").addEventListener("click", (e) => {
+  const row = e.target.closest(".hist-row");
+  if (!row) return;
+  $("addr").value = row.dataset.addr;
+  $("go").click();
+});
+
+/* ---------- copy / share ---------- */
+async function copyText(text, btn, doneLabel) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (e) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch (_) { ok = false; }
+  }
+  const old = btn.textContent;
+  btn.textContent = ok ? doneLabel : "Copy failed — select the text manually";
+  setTimeout(() => { btn.textContent = old; }, 2000);
+}
+$("copyResult").addEventListener("click", (e) => {
+  if (!lastResult) return;
+  const lines = lastResult.checks.map((c) => {
+    const mark = { pass: "✓", warn: "!", fail: "✕", unknown: "?" }[c.state];
+    return `${mark} ${c.title} ${c.pts}`;
+  });
+  const text = `Check Before You Buy — ${lastResult.name} (${lastResult.symbol})\n` +
+    `Verdict: ${lastResult.verdict} — ${lastResult.score}/100 (${lastResult.sub})\n` +
+    lines.join("\n") + `\nChecked live: ${lastResult.url}\nNot financial advice.`;
+  copyText(text, e.currentTarget, "✓ Copied");
+});
+$("copyLink").addEventListener("click", (e) => {
+  if (!lastResult) return;
+  copyText(lastResult.url, e.currentTarget, "✓ Link copied");
+});
+
+/* ---------- expandable check rows (event delegation) ---------- */
+$("checks").addEventListener("click", (e) => {
+  const row = e.target.closest(".check");
+  if (!row) return;
+  row.classList.toggle("open");
+  row.setAttribute("aria-expanded", row.classList.contains("open") ? "true" : "false");
+});
+$("checks").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const row = e.target.closest(".check");
+  if (!row) return;
+  e.preventDefault();
+  row.classList.toggle("open");
+  row.setAttribute("aria-expanded", row.classList.contains("open") ? "true" : "false");
+});
+
+function animateScore(score) {
+  const ring = $("ringFg");
+  const num = $("scoreNum");
+  const target = 377 * (1 - score / 100);
+  if (reduceMotion) {
+    ring.style.strokeDashoffset = String(target);
+    num.textContent = score;
+    return;
+  }
+  ring.style.strokeDashoffset = "377";
+  num.textContent = "0";
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    ring.style.strokeDashoffset = String(target);
+  }));
+  const t0 = performance.now();
+  const tick = (t) => {
+    const p = Math.min(1, (t - t0) / 700);
+    num.textContent = Math.round(score * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function renderScoreBar() {
+  const colors = { pass: "#3ecf6f", warn: "#f5b83d", fail: "#ff5d5d", unknown: "#9aa3b8" };
+  $("scoreBar").innerHTML = lastChecksMeta.map((c, i) => {
+    const earned = lastPts[i] || 0, max = CHECK_MAX[i] || 0;
+    const w = max ? (max / 100) * 100 : 0;
+    return `<span class="${earned > 0 ? "earned" : "missed"}" style="width:${w}%;${earned > 0 ? `background:${colors[c.state]};` : "background:rgba(154,163,184,.25);"}" title="${esc(c.title)}: ${earned}/${max} points"></span>`;
+  }).join("");
+  const counts = { pass: 0, warn: 0, fail: 0, unknown: 0 };
+  lastChecksMeta.forEach((c) => { counts[c.state] = (counts[c.state] || 0) + 1; });
+  const total = lastPts.reduce((s, n) => s + n, 0);
+  $("scoreBarNote").textContent = `${total} of 100 points — ${counts.pass} passed · ${counts.warn} warnings · ${counts.fail} failed${counts.unknown ? ` · ${counts.unknown} not verified` : ""}.`;
 }
 
 async function runCheck(addr) {
   const status = $("status"), go = $("go");
   go.disabled = true;
+  lastPts = [];
+  lastChecksMeta = [];
+  lastResult = null;
   $("result").classList.add("hidden");
   status.className = "status";
   status.textContent = "Fetching live data… token, pools, trades, on-chain authorities.";
@@ -99,7 +248,7 @@ async function runCheck(addr) {
 
     // 2. Solana RPC: mint authority + freeze authority (on-chain truth)
     // undefined = could not be read; null = renounced/disabled on-chain.
-    let mintAuth = undefined, freezeAuth = undefined, holdersTop10 = null, holdersNote = null;
+    let mintAuth = undefined, freezeAuth = undefined, holdersTop10 = null, holdersNote = null, supplyNum = 0;
     try {
       const acct = await rpc("getAccountInfo", [addr, { encoding: "jsonParsed" }]);
       const info = acct && acct.data && acct.data.parsed && acct.data.parsed.info;
@@ -111,6 +260,7 @@ async function runCheck(addr) {
     try {
       const largest = await rpc("getTokenLargestAccounts", [addr]);
       const supply = parseFloat(t.normalized_total_supply || t.total_supply || 0);
+      supplyNum = supply;
       if (largest && largest.length && supply > 0) {
         const top10 = largest.slice(0, 10).reduce((s, h) => s + parseFloat(h.uiAmount || 0), 0);
         holdersTop10 = (top10 / supply) * 100;
@@ -126,63 +276,66 @@ async function runCheck(addr) {
         tradesHtml = list.map((x) => {
           const a = x.attributes;
           const isBuy = a.kind === "buy";
+          const priceFrom = parseFloat(a.price_from_in_usd), priceTo = parseFloat(a.price_to_in_usd);
           let usd = null;
-          if (a.from_token_address === addr) usd = parseFloat(a.from_token_amount) * parseFloat(a.price_from_in_usd || 0);
-          else usd = parseFloat(a.to_token_amount) * parseFloat(a.price_to_in_usd || 0);
+          if (a.from_token_address === addr && !isNaN(priceFrom)) usd = parseFloat(a.from_token_amount) * priceFrom;
+          else if (!isNaN(priceTo)) usd = parseFloat(a.to_token_amount) * priceTo;
           const when = new Date(a.block_timestamp).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
           return `<div class="trade"><span class="${isBuy ? "buy" : "sell"}">${isBuy ? "BUY" : "SELL"}</span><span>${fmtUsd(usd)}</span><span class="t">${when}</span></div>`;
         }).join("");
       }
-    } catch (e) { tradesHtml = '<p class="hint">Trades could not be loaded (' + e.message + ').</p>'; }
+    } catch (e) { tradesHtml = '<p class="hint">Trades could not be loaded (' + esc(e.message) + ').</p>'; }
 
-    // 4. Score the 7 checks
+    // 4. Score the 7 checks — thresholds and points UNCHANGED.
     let score = 0;
     const rows = [];
+    const poolDate = new Date(pa.pool_created_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
     // 1 liquidity
-    if (reserve >= 100000) { score += 20; rows.push(checkRow("Liquidity looks deep", "Top pool holds " + fmtUsd(reserve) + " — a sale is unlikely to move the price much.", "pass", "+20")); }
-    else if (reserve >= 10000) { score += 10; rows.push(checkRow("Liquidity is thin", "Top pool holds only " + fmtUsd(reserve) + ". Even a modest sale can move the price a lot.", "warn", "+10")); }
-    else rows.push(checkRow("Liquidity is very low", "Top pool holds just " + fmtUsd(reserve) + ". This token is hard to sell without a big price drop.", "fail", "+0"));
+    if (reserve >= 100000) { score += 20; rows.push(checkRow("Liquidity looks deep", "Top pool holds " + fmtUsd(reserve) + " — a sale is unlikely to move the price much.", "pass", "+20", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000.")); }
+    else if (reserve >= 10000) { score += 10; rows.push(checkRow("Liquidity is thin", "Top pool holds only " + fmtUsd(reserve) + ". Even a modest sale can move the price a lot.", "warn", "+10", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000.")); }
+    else rows.push(checkRow("Liquidity is very low", "Top pool holds just " + fmtUsd(reserve) + ". This token is hard to sell without a big price drop.", "fail", "+0", "<b>Raw:</b> top-pool reserve " + fmtUsd(reserve) + " · full points at ≥ $100,000 · partial at ≥ $10,000."));
     // 2 pool age
-    if (poolAgeDays > 90) { score += 15; rows.push(checkRow("Pool has been around a while", "Top pool created " + timeAgo(pa.pool_created_at) + " — it survived more than 3 months.", "pass", "+15")); }
-    else if (poolAgeDays >= 7) { score += 7; rows.push(checkRow("Pool is still young", "Top pool created " + timeAgo(pa.pool_created_at) + ". New pools carry more risk.", "warn", "+7")); }
-    else rows.push(checkRow("Pool is brand new", "Top pool created " + timeAgo(pa.pool_created_at) + ". Most new pools die within a week.", "fail", "+0"));
+    if (poolAgeDays > 90) { score += 15; rows.push(checkRow("Pool has been around a while", "Top pool created " + timeAgo(pa.pool_created_at) + " — it survived more than 3 months.", "pass", "+15", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days.")); }
+    else if (poolAgeDays >= 7) { score += 7; rows.push(checkRow("Pool is still young", "Top pool created " + timeAgo(pa.pool_created_at) + ". New pools carry more risk.", "warn", "+7", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days.")); }
+    else rows.push(checkRow("Pool is brand new", "Top pool created " + timeAgo(pa.pool_created_at) + ". Most new pools die within a week.", "fail", "+0", "<b>Raw:</b> top pool created " + poolDate + " (" + timeAgo(pa.pool_created_at) + ") · full points after 90 days · partial after 7 days."));
     // 3 mint authority
-    if (mintAuth === undefined) rows.push(checkRow("Mint authority: could not verify", "The on-chain mint account could not be read. Treat this as unknown, not as safe.", "unknown", "+7")), score += 7;
-    else if (!mintAuth) { score += 15; rows.push(checkRow("No one can mint more tokens", "Mint authority is renounced on-chain — the supply cannot be inflated.", "pass", "+15")); }
-    else rows.push(checkRow("Someone can still mint more tokens", "Mint authority is active (" + shortAddr(mintAuth) + "). New tokens can be created, diluting holders.", "fail", "+0"));
+    if (mintAuth === undefined) rows.push(checkRow("Mint authority: could not verify", "The on-chain mint account could not be read. Treat this as unknown, not as safe.", "unknown", "+7", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting. The CLI check reads it via the CoinGecko Pro API.")), score += 7;
+    else if (!mintAuth) { score += 15; rows.push(checkRow("No one can mint more tokens", "Mint authority is renounced on-chain — the supply cannot be inflated.", "pass", "+15", "<b>Raw:</b> mint authority: none (renounced) · read on-chain from the mint account.")); }
+    else rows.push(checkRow("Someone can still mint more tokens", "Mint authority is active (" + shortAddr(mintAuth) + "). New tokens can be created, diluting holders.", "fail", "+0", "<b>Raw:</b> mint authority: " + esc(mintAuth) + " · this key can create new tokens."));
     // 4 freeze authority
-    if (freezeAuth === undefined) rows.push(checkRow("Freeze authority: could not verify", "The on-chain mint account could not be read.", "unknown", "+5")), score += 5;
-    else if (!freezeAuth) { score += 10; rows.push(checkRow("No one can freeze your tokens", "Freeze authority is disabled on-chain.", "pass", "+10")); }
-    else rows.push(checkRow("Someone can freeze tokens", "Freeze authority is active (" + shortAddr(freezeAuth) + "). The holder of that key can freeze accounts. Normal for regulated stablecoins — a red flag for a memecoin.", "warn", "+0"));
+    if (freezeAuth === undefined) rows.push(checkRow("Freeze authority: could not verify", "The on-chain mint account could not be read.", "unknown", "+5", "<b>Raw:</b> getAccountInfo did not return the mint account — the public RPC may be rate-limiting.")), score += 5;
+    else if (!freezeAuth) { score += 10; rows.push(checkRow("No one can freeze your tokens", "Freeze authority is disabled on-chain.", "pass", "+10", "<b>Raw:</b> freeze authority: none (disabled) · read on-chain from the mint account.")); }
+    else rows.push(checkRow("Someone can freeze tokens", "Freeze authority is active (" + shortAddr(freezeAuth) + "). The holder of that key can freeze accounts. Normal for regulated stablecoins — a red flag for a memecoin.", "warn", "+0", "<b>Raw:</b> freeze authority: " + esc(freezeAuth) + " · active freeze keys are normal for regulated stablecoins, a red flag for a memecoin."));
     // 5 holders
-    if (holdersTop10 === null) { score += 7; rows.push(checkRow("Holder concentration: not verified", (holdersNote || "The public RPC did not return holder data.") + " The CLI check reads it from the CoinGecko Pro API.", "unknown", "+7")); }
-    else if (holdersTop10 < 30) { score += 15; rows.push(checkRow("Holdings are spread out", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply — no small group can dump on everyone.", "pass", "+15")); }
-    else if (holdersTop10 <= 50) { score += 7; rows.push(checkRow("Holdings are fairly concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A few wallets selling could hurt the price.", "warn", "+7")); }
-    else rows.push(checkRow("Holdings are very concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A small group controls most of the token.", "fail", "+0"));
+    if (holdersTop10 === null) { score += 7; rows.push(checkRow("Holder concentration: not verified", (holdersNote || "The public RPC did not return holder data.") + " The CLI check reads it from the CoinGecko Pro API.", "unknown", "+7", "<b>Raw:</b> getTokenLargestAccounts refused by the public RPC · not guessed, marked not verified.")); }
+    else if (holdersTop10 < 30) { score += 15; rows.push(checkRow("Holdings are spread out", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply — no small group can dump on everyone.", "pass", "+15", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%.")); }
+    else if (holdersTop10 <= 50) { score += 7; rows.push(checkRow("Holdings are fairly concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A few wallets selling could hurt the price.", "warn", "+7", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%.")); }
+    else rows.push(checkRow("Holdings are very concentrated", "Top 10 holders own " + holdersTop10.toFixed(1) + "% of supply. A small group controls most of the token.", "fail", "+0", "<b>Raw:</b> top 10 holders own " + holdersTop10.toFixed(1) + "% of " + fmtNum(supplyNum) + " total supply · full points below 30% · partial below 50%."));
     // 6 sell pressure
     const buys = tx24.buys || 0, sells = tx24.sells || 0;
-    if (buys + sells === 0) { score += 7; rows.push(checkRow("No trades in the last 24h", "Nobody bought or sold in the top pool in 24h — this token is quiet, maybe dead.", "unknown", "+7")); }
-    else if (sells <= buys) { score += 15; rows.push(checkRow("Buyers outnumber sellers", buys + " buys vs " + sells + " sells in the last 24h.", "pass", "+15")); }
-    else if (sells <= 2 * buys) { score += 7; rows.push(checkRow("More sellers than buyers", sells + " sells vs " + buys + " buys in the last 24h — selling pressure is building.", "warn", "+7")); }
-    else rows.push(checkRow("Heavy selling", sells + " sells vs " + buys + " buys in the last 24h — sellers dominate.", "fail", "+0"));
+    if (buys + sells === 0) { score += 7; rows.push(checkRow("No trades in the last 24h", "Nobody bought or sold in the top pool in 24h — this token is quiet, maybe dead.", "unknown", "+7", "<b>Raw:</b> top pool, last 24h: 0 buys / 0 sells.")); }
+    else if (sells <= buys) { score += 15; rows.push(checkRow("Buyers outnumber sellers", buys + " buys vs " + sells + " sells in the last 24h.", "pass", "+15", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys.")); }
+    else if (sells <= 2 * buys) { score += 7; rows.push(checkRow("More sellers than buyers", sells + " sells vs " + buys + " buys in the last 24h — selling pressure is building.", "warn", "+7", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys.")); }
+    else rows.push(checkRow("Heavy selling", sells + " sells vs " + buys + " buys in the last 24h — sellers dominate.", "fail", "+0", "<b>Raw:</b> top pool, last 24h: " + buys + " buys / " + sells + " sells · full points when sells ≤ buys."));
     // 7 volume
-    if (vol24 >= 10000) { score += 10; rows.push(checkRow("Trading is active", "24h volume in the top pool is " + fmtUsd(vol24) + ".", "pass", "+10")); }
-    else if (vol24 >= 1000) { score += 5; rows.push(checkRow("Trading is slow", "24h volume in the top pool is only " + fmtUsd(vol24) + ".", "warn", "+5")); }
-    else rows.push(checkRow("Almost no trading", "24h volume in the top pool is just " + fmtUsd(vol24) + ". Hard to buy or sell at a fair price.", "fail", "+0"));
+    if (vol24 >= 10000) { score += 10; rows.push(checkRow("Trading is active", "24h volume in the top pool is " + fmtUsd(vol24) + ".", "pass", "+10", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000.")); }
+    else if (vol24 >= 1000) { score += 5; rows.push(checkRow("Trading is slow", "24h volume in the top pool is only " + fmtUsd(vol24) + ".", "warn", "+5", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000.")); }
+    else rows.push(checkRow("Almost no trading", "24h volume in the top pool is just " + fmtUsd(vol24) + ". Hard to buy or sell at a fair price.", "fail", "+0", "<b>Raw:</b> top-pool 24h volume " + fmtUsd(vol24) + " · full points at ≥ $10,000 · partial at ≥ $1,000."));
 
     // 5. Render
     const verdict = score >= 75 ? ["SAFE", "Looks OK", "v-safe", "#3ecf6f", "Nothing in these 7 checks looks bad. That is not a guarantee — but there is no hard flag here."]
       : score >= 45 ? ["CAUTION", "Proceed carefully", "v-caution", "#f5b83d", "Something here deserves a second look before you buy. Read the flagged checks below."]
       : ["RISKY", "Better to skip this one", "v-risky", "#ff5d5d", "At least one hard flag. Do not buy on a promise — check the flagged rows first."];
     $("verdictCard").className = "card verdict " + verdict[2];
+    $("verdictBadge").textContent = verdict[0] + " · " + score + "/100";
     $("verdictWord").textContent = verdict[0] + " — " + verdict[1];
     $("verdictWhy").textContent = verdict[4];
-    $("scoreNum").textContent = score;
     $("ringFg").style.stroke = verdict[3];
-    $("ringFg").style.strokeDashoffset = String(289 * (1 - score / 100));
 
-    $("tokenImg").src = t.image_url || "";
-    $("tokenImg").alt = (t.symbol || "") + " logo";
+    const img = $("tokenImg");
+    img.onerror = () => { img.style.display = "none"; };
+    if (t.image_url) { img.src = t.image_url; img.style.display = ""; } else { img.removeAttribute("src"); img.style.display = "none"; }
+    img.alt = (t.symbol || "") + " logo";
     $("tokenName").textContent = t.name || "Unknown token";
     $("tokenSymbol").textContent = t.symbol || "?";
     $("tokenAddr").textContent = addr;
@@ -194,8 +347,9 @@ async function runCheck(addr) {
     $("fPool").textContent = pa.name || poolAddr;
 
     $("checks").innerHTML = rows.join("");
+    renderScoreBar();
     $("pName").textContent = pa.name || poolAddr;
-    $("pAge").textContent = new Date(pa.pool_created_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) + " (" + timeAgo(pa.pool_created_at) + ")";
+    $("pAge").textContent = poolDate + " (" + timeAgo(pa.pool_created_at) + ")";
     $("pReserve").textContent = fmtUsd(reserve);
     $("pVol").textContent = fmtUsd(vol24);
     $("pTx").textContent = buys + " buys / " + sells + " sells";
@@ -205,8 +359,19 @@ async function runCheck(addr) {
     gl.textContent = "Open " + (pa.name || "this pool") + " on GeckoTerminal ↗";
     $("trades").innerHTML = tradesHtml;
 
+    lastResult = {
+      addr, name: t.name || "Unknown token", symbol: t.symbol || "?",
+      score, verdict: verdict[0], sub: verdict[1],
+      checks: lastChecksMeta.slice(),
+      url: location.origin + location.pathname + "?token=" + addr,
+    };
+    saveHistory({ addr, name: lastResult.name, symbol: lastResult.symbol, score, verdict: verdict[0], ts: Date.now() });
+    renderHistory();
+
     $("result").classList.remove("hidden");
+    status.className = "status ok";
     status.textContent = "Checked just now — live data from CoinGecko + Solana.";
+    animateScore(score);
     $("result").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
     status.className = "status err";
@@ -243,3 +408,5 @@ if (q.get("token") && isAddress(q.get("token"))) {
   $("addr").value = q.get("token");
   runCheck(q.get("token"));
 }
+
+renderHistory();
